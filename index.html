@@ -303,6 +303,7 @@ textarea{font:inherit;width:100%;padding:10px;border:1px solid #e6d2a8;border-ra
 <script>
 /***************************************************************
  * 벳공도전_hj 앱 화면 — 혼자 쓰는 베트남어 회화 공부 (영공도전_jw v2.9 화면을 바탕으로 만듦)
+ * VERSION 2.1   [v2.1] 받아쓰기가 숫자로 적으면(100) 베트남어로 바꿔(một trăm) 채점, '들린 말'도 'một trăm (100)'으로 보여 줌
  * VERSION 2.0   [v2.0] ☑️ 골라 섞기 모드: 설정의 편 고르는 곳에 단추, 누르면 편마다 체크 칸 + 저장 (2개 이상 = 골라 섞기, 1개 = 그 편, 0개 = 안내). 서버 v1.2 필요
  * VERSION 1.9   [v1.9] 네이버 앱 안 창도 '🔇 소리가 안 나요' 안내, 버튼은 '🌐 삼성 인터넷으로 열기', '그냥 쓸게요'를 누른 기계는 다시 안 물음
  * VERSION 1.8   [v1.8] 🧱 문장 만들기편 (시제 바꾸기·붙여 늘리기): 늘린 문장 문제에 '앞 문장 + ➕ 붙일 말' 칸, 💡 이럴 때 써요 54개 추가 (서버 v1.1·Data v1.2와 같이 배포)
@@ -325,7 +326,7 @@ textarea{font:inherit;width:100%;padding:10px;border:1px solid #e6d2a8;border-ra
  ***************************************************************/
 
 // ===================== 조절할 값 =====================
-const VERSION = '2.0';            // 앱 화면 버전 [v2.0]
+const VERSION = '2.1';            // 앱 화면 버전 [v2.0]   // [v2.1]
 const WV_SILENT_UA = /NAVER\(inapp/i;   // [v1.9] 소리가 안 나는 앱 안 창 알아보는 글자 (네이버 앱). 고래(Whale) 브라우저는 소리 잘 나서 안 넣음
 const SPEECH_LANG = 'vi-VN';      // [v1.0] 읽어 주기·음성인식 언어
 const PCT_TOAST_MS = 1600;        // 답할 때 진행률 ▲▼ 보여 주는 시간(ms)
@@ -495,7 +496,29 @@ let REC = null, recOn = false;
 function recogOK(){ return !!(window.SpeechRecognition || window.webkitSpeechRecognition); }
 function nfc(s){ s = String(s==null?'':s); return s.normalize ? s.normalize('NFC') : s; }
 /* [v1.0] 소문자·NFC·문장부호 빼고 낱말 목록으로 */
-function normV(s){ return nfc(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(Boolean).map(x=>NUMV[x]||x); }
+/* [v2.1] 받아쓰기가 숫자로 적으면(100, 10.000) 베트남어 수 낱말로 바꿔요 → 채점·'들린 말'에 같이 씀 */
+const VD = ['không','một','hai','ba','bốn','năm','sáu','bảy','tám','chín'];
+function vi999(n, lead){   // 0~999, lead = 앞자리 묶음이 있으면 'không trăm·linh'을 붙임
+  const h = Math.floor(n/100), r = n % 100, out = [];
+  if(h > 0 || lead) out.push(VD[h] + ' trăm');
+  if(r === 0) return out.join(' ');
+  if(r < 10){ if(h > 0 || lead) out.push('linh'); out.push(VD[r]); return out.join(' '); }
+  const t = Math.floor(r/10), u = r % 10;
+  out.push(t === 1 ? 'mười' : VD[t] + ' mươi');
+  if(u === 1 && t > 1) out.push('mốt'); else if(u === 5) out.push('lăm'); else if(u > 0) out.push(VD[u]);
+  return out.join(' ');
+}
+function numVi(n){
+  if(!isFinite(n) || n < 0 || n > 999999999999) return String(n);
+  if(n === 0) return 'không';
+  const units = [[1e9,'tỷ'],[1e6,'triệu'],[1e3,'nghìn']], out = []; let rest = n, lead = false;
+  units.forEach(([v,name])=>{ const g = Math.floor(rest / v); if(g > 0){ out.push(vi999(g, lead) + ' ' + name); lead = true; } rest %= v; });
+  if(rest > 0) out.push(vi999(rest, lead));
+  return out.join(' ');
+}
+function digitsToVi(s){ return String(s).replace(/\d{1,3}(?:[.,]\d{3})+|\d+/g, m=>numVi(parseInt(m.replace(/[.,]/g,''), 10))); }
+function heardShow(t){ const s = String(t == null ? '' : t); return /\d/.test(s) ? esc(digitsToVi(s)) + ' <span class="muted">(' + esc(s) + ')</span>' : esc(s); }
+function normV(s){ return nfc(digitsToVi(s)).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(Boolean).map(x=>NUMV[x]||x); }
 /* [v1.0] 성조 부호(´ ` ̉ ̃ ̣)만 떼기 — â ă ê ô ơ ư 는 그대로 둠 */
 function toneless(s){ return nfc(String(s).normalize('NFD').replace(/[̣̀́̃̉]/g,'')); }
 function editDist(a, b){
@@ -687,7 +710,7 @@ function recogTest(){
     const ms = Date.now()-t0;
     if(!heard.length){ box.innerHTML = '<span style="color:var(--bad)">못 알아들음</span>'; lg.textContent = (err ? '오류: '+err+' — '+(REC_ERR[err]||'') : '결과 없이 끝남')+' · '+ms+'ms\n'+lg.textContent; return; }
     const m = heardMatch(heard, 'xin chào');
-    box.innerHTML = esc(heard[0]) + (m==='exact' ? ' ⭕' : m==='tone' ? ' ⭕' : m==='close' ? ' 🔶 거의' : ' ❌');
+    box.innerHTML = heardShow(heard[0]) + (m==='exact' ? ' ⭕' : m==='tone' ? ' ⭕' : m==='close' ? ' 🔶 거의' : ' ❌');
     lg.textContent = '들린 말 후보: '+heard.join(' / ')+' · '+ms+'ms\n'+lg.textContent;
     dlog('recog-test', {heard: heard.join(' | '), match: m || 'no', ms});
   }, (live)=>{ box.textContent = live + ' …'; });
@@ -1514,14 +1537,14 @@ function speakTap(){
     const m = heardMatch(heard, q.vi);
     if(m){
       Q.lock = true; sfx('ok'); record(q, true);
-      feedback(q, true, false, m==='tone' ? '' : m==='close' ? '거의 맞았어요 (들린 말: '+esc(heard[0])+')' : '');
+      feedback(q, true, false, m==='tone' ? '' : m==='close' ? '거의 맞았어요 (들린 말: '+heardShow(heard[0])+')' : '');
       return; }
     Q.tries++;
-    document.getElementById('spkMsg').innerHTML = '들린 말: <b>'+esc(heard[0])+'</b> — 다시 해 봐요';
+    document.getElementById('spkMsg').innerHTML = '들린 말: <b>'+heardShow(heard[0])+'</b> — 다시 해 봐요';
     say(q.vi);
     if(Q.tries >= SPEAK_TRIES){ Q.lock = true; sfx('bad'); record(q, false); feedback(q, false); }
     else sfx('bad');
-  }, (live)=>{ const m = document.getElementById('spkMsg'); if(m && Q && Q.i===idx) m.innerHTML = '들리는 말: <b>'+esc(live)+'</b>'; }, q.vi);   /* [v1.4] */
+  }, (live)=>{ const m = document.getElementById('spkMsg'); if(m && Q && Q.i===idx) m.innerHTML = '들리는 말: <b>'+heardShow(live)+'</b>'; }, q.vi);   /* [v1.4] */
 }
 function speakSkip(){ if(!Q || Q.lock) return; Q.lock = true; stopMic(); record(Q.qs[Q.i], false, true); nextQ(); }
 
@@ -1821,10 +1844,10 @@ function xSpeak(word, id, btn){
   listen(btn, (heard, err)=>{
     if(!heard.length){ box.innerHTML = '<span style="color:var(--bad)">잘 안 들렸어요'+(err?' ('+esc(REC_ERR[err]||err)+')':'')+'</span>'; return; }
     const m = heardMatch(heard, word);
-    box.innerHTML = (m==='exact' ? '<b style="color:var(--ok)">⭕ 잘했어요!</b>' : m==='tone' ? '<b style="color:var(--ok)">⭕ 잘했어요!</b>' : m==='close' ? '<b style="color:#d48806">🔶 거의 맞았어요</b>' : '<b style="color:var(--bad)">❌ 다시 해 봐요</b>') + ' <span class="muted">(들린 말: '+esc(heard[0])+')</span>';
+    box.innerHTML = (m==='exact' ? '<b style="color:var(--ok)">⭕ 잘했어요!</b>' : m==='tone' ? '<b style="color:var(--ok)">⭕ 잘했어요!</b>' : m==='close' ? '<b style="color:#d48806">🔶 거의 맞았어요</b>' : '<b style="color:var(--bad)">❌ 다시 해 봐요</b>') + ' <span class="muted">(들린 말: '+heardShow(heard[0])+')</span>';
     sfx(m ? 'ok' : 'bad');
     dlog('extra-say', {word, heard: heard.join(' | '), match: m || 'no'});
-  }, (live)=>{ box.textContent = '들리는 말: ' + live; }, word);   /* [v1.4] */
+  }, (live)=>{ box.textContent = '들리는 말: ' + (/\d/.test(live) ? digitsToVi(live) + ' (' + live + ')' : live); }, word);   /* [v1.4] */
 }
 
 /* =============================================================
@@ -2002,7 +2025,7 @@ function gMicTap(){
     if(!G || G.i!==idx || G.busy) return;
     if(!heard.length) return;
     if(heardMatch(heard, G.word.vi)) gGood(null);
-    else toast('🎤 다시 말해 봐요 (들린 말: '+esc(heard[0])+')');   // 마이크는 틀려도 목숨 안 깎아요
+    else toast('🎤 다시 말해 봐요 (들린 말: '+heardShow(heard[0])+')');   // 마이크는 틀려도 목숨 안 깎아요
   }, null, G.word.vi);   /* [v1.4] */
 }
 function quitGame(){
