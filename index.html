@@ -303,6 +303,8 @@ textarea{font:inherit;width:100%;padding:10px;border:1px solid #e6d2a8;border-ra
 <script>
 /***************************************************************
  * 벳공도전_hj 앱 화면 — 혼자 쓰는 베트남어 회화 공부 (영공도전_jw v2.9 화면을 바탕으로 만듦)
+ * VERSION 2.2   [v2.2] 🗺 지역 고르기(북부·하노이 / 남부·호찌민): 남부면 낱말(SOUTH_WORDS)·한글 발음(r→ㄹ, d·gi·v→이 소리) 남부식 + '북부: …' 같이, 말하기는 둘 다 맞음,
+ *                      남부 목소리 있으면 씀, 답한 뒤 엄지 자리 [다음 ▶] 고정 단추 — 서버 v1.3과 짝
  * VERSION 2.1   [v2.1] 받아쓰기가 숫자로 적으면(100) 베트남어로 바꿔(một trăm) 채점, '들린 말'도 'một trăm (100)'으로 보여 줌
  * VERSION 2.0   [v2.0] ☑️ 골라 섞기 모드: 설정의 편 고르는 곳에 단추, 누르면 편마다 체크 칸 + 저장 (2개 이상 = 골라 섞기, 1개 = 그 편, 0개 = 안내). 서버 v1.2 필요
  * VERSION 1.9   [v1.9] 네이버 앱 안 창도 '🔇 소리가 안 나요' 안내, 버튼은 '🌐 삼성 인터넷으로 열기', '그냥 쓸게요'를 누른 기계는 다시 안 물음
@@ -326,7 +328,7 @@ textarea{font:inherit;width:100%;padding:10px;border:1px solid #e6d2a8;border-ra
  ***************************************************************/
 
 // ===================== 조절할 값 =====================
-const VERSION = '2.1';            // 앱 화면 버전 [v2.0]   // [v2.1]
+const VERSION = '2.2';            // 앱 화면 버전 [v2.0]   // [v2.2]
 const WV_SILENT_UA = /NAVER\(inapp/i;   // [v1.9] 소리가 안 나는 앱 안 창 알아보는 글자 (네이버 앱). 고래(Whale) 브라우저는 소리 잘 나서 안 넣음
 const SPEECH_LANG = 'vi-VN';      // [v1.0] 읽어 주기·음성인식 언어
 const PCT_TOAST_MS = 1600;        // 답할 때 진행률 ▲▼ 보여 주는 시간(ms)
@@ -417,6 +419,7 @@ function sfx(kind){
 function go(id){
   document.querySelectorAll('.scr').forEach(s=>s.classList.toggle('on', s.id===id));
   document.getElementById('nav').classList.toggle('on', id==='main');
+  const nf = document.getElementById('qNextFloat'); if(nf) nf.style.display = 'none';   // [v2.2]
   window.scrollTo(0,0);
 }
 function toast(msg, ms){
@@ -442,13 +445,70 @@ function confetti(){
 /* 한글 발음 힌트 표시 줄 */
 function phHTML(ph, extra){ return ph ? `<div class="ph" ${extra||''}>${esc(ph)}</div>` : ''; }
 
+/* ---------- [v2.2] 🗺 지역: 북부(하노이, 단어장 기본) / 남부(호찌민) ----------
+   남부를 고르면 ① 낱말이 다른 것은 남부 말로(SOUTH_WORDS) ② 한글 발음은 첫소리 규칙으로 바꿔요
+   (r → ㄹ: rồi 조이→로이 · d·gi → 이 소리: gì 지→이, giá 자→야 · v → 이 소리: vui 부이→유이) */
+let REGION = 'north';
+const SOUTH_WORDS = {   // 북부 낱말: [남부 낱말, 남부 한글 발음] — 새 낱말은 여기에 한 줄
+  'vâng': ['dạ', '야'], 'thìa': ['muỗng', '무옹'], 'bố': ['ba', '바'], 'mẹ': ['má', '마'],
+  'đắt': ['mắc', '막'], 'nhé': ['nha', '냐'], 'nghìn': ['ngàn', '응안'], 'mũ': ['nón', '논'],
+  'bát': ['chén', '짼'], 'lợn': ['heo', '해오'], 'ngô': ['bắp', '밥'], 'dứa': ['thơm', '텀'],
+  'cốc': ['ly', '리'], 'ốm': ['bệnh', '벤'], 'chăn': ['mền', '멘']
+};
+const HG = { glide: {0:2, 1:3, 4:6, 5:7, 8:12, 13:17} };   // ㅏ→ㅑ ㅐ→ㅒ ㅓ→ㅕ ㅔ→ㅖ ㅗ→ㅛ ㅜ→ㅠ
+function hgOnset(syl, from, to, glide){   // 한글 한 덩어리의 첫 글자 첫소리를 바꿔요
+  const c = syl.charCodeAt(0) - 0xAC00; if(c < 0 || c > 11171) return syl;
+  let cho = Math.floor(c / 588), jung = Math.floor((c % 588) / 28); const jong = c % 28;
+  if(from.indexOf(cho) < 0) return syl;
+  cho = to; if(glide && HG.glide[jung] != null) jung = HG.glide[jung];
+  return String.fromCharCode(0xAC00 + cho * 588 + jung * 28 + jong) + syl.slice(1);
+}
+function southSyl(viWord, ph){   // 베트남어 한 음절 + 그 한글 발음 → 남부 발음
+  const w = nfc(viWord).toLowerCase().replace(/[^\p{L}]/gu, '');
+  if(/^r/.test(w)) return hgOnset(ph, [12], 5, false);              // ㅈ → ㄹ
+  if(/^(gi|d)/.test(w)) return hgOnset(ph, [12], 11, true);         // ㅈ → 이 소리 (đ는 해당 없음)
+  if(/^v/.test(w)) return hgOnset(ph, [7], 11, true);               // ㅂ → 이 소리
+  return ph;
+}
+function caseLike(src, dst){ return src && src[0] !== src[0].toLowerCase() ? dst.charAt(0).toUpperCase() + dst.slice(1) : dst; }
+function southVi(text){   // 낱말만 남부 말로 (글자 모양 바꾸기, 문장부호는 그대로)
+  return nfc(String(text||'')).replace(/\p{L}+/gu, m=>{ const s = SOUTH_WORDS[m.toLowerCase()]; return s ? caseLike(m, s[0]) : m; });
+}
+function southPair(vi, ph){   // {vi, ph} 남부판. 음절과 발음 덩어리 수가 다르면 발음은 그대로
+  const v = String(vi||''), toks = v.split(/\s+/).filter(Boolean), ps = String(ph||'').split(/\s+/).filter(Boolean);
+  const outV = southVi(v);
+  if(!ph || toks.length !== ps.length) return {vi: outV, ph: ph || ''};
+  const outP = toks.map((t,i)=>{ const core = nfc(t).toLowerCase().replace(/[^\p{L}]/gu,''); const s = SOUTH_WORDS[core]; return s ? s[1] : southSyl(t, ps[i]); }).join(' ');
+  return {vi: outV, ph: outP};
+}
+function regionWord(w){   // 단어 목록 한 개를 지역에 맞게 (북부 원래 값은 viN·phN 에 보관)
+  if(REGION !== 'south' || !w || w.viN != null) return w;
+  const s = southPair(w.vi, w.ph); w.viN = w.vi; w.phN = w.ph; w.vi = s.vi; w.ph = s.ph; return w;
+}
+function regionQ(q){   // 문제 한 개를 지역에 맞게
+  if(REGION !== 'south' || !q || q.viN != null) return q;
+  regionWord(q);
+  if(q.say) q.say = southVi(q.say);
+  if(q.type === 'ko2vi' && q.choices) q.choices = q.choices.map(southVi);
+  if(q.tokens) q.tokens = q.tokens.map(southVi);
+  if(q.type === 'arrange' && typeof q.answer === 'string') q.answer = q.answer.split(' ').map(southVi).join(' ');
+  if(q.ext){ q.ext = Object.assign({}, q.ext, {pv: southVi(q.ext.pv), av: southVi(q.ext.av)}); }
+  return q;
+}
+function regionNote(w){ return (REGION === 'south' && w && w.viN && w.viN !== w.vi) ? `<div class="muted" style="font-size:13px">북부: ${esc(w.viN)}${w.phN?' ('+esc(w.phN)+')':''}</div>` : ''; }
+async function setRegion(r){
+  try{ await api('setRegion', {region:r}); toast(r === 'south' ? '🗺 남부(호찌민)로 배워요' : '🗺 북부(하노이)로 배워요'); setTimeout(()=>location.reload(), 500); }
+  catch(e){ toast(e.message); }
+}
+
 /* ---------- 베트남어 읽어주기 ---------- */
 let viVoice = null, voiceLogged = false;
 function viVoices(){ try{ return speechSynthesis.getVoices().filter(v=>/^vi/i.test(v.lang)); }catch(e){ return []; } }
 function pickVoice(){
   try{
     const vs = viVoices(), mine = sget('bg_voice');   // 점검 화면에서 고른 목소리가 먼저
-    viVoice = (mine && vs.find(v=>v.name===mine)) || vs.find(v=>/Google/i.test(v.name)) || vs.find(v=>/vi.VN/i.test(v.lang)) || vs[0] || null;
+    const southV = (typeof REGION !== 'undefined' && REGION === 'south') ? vs.find(v=>/south|miền nam|sài gòn|saigon|hồ chí minh/i.test(v.name)) : null;   // [v2.2] 남부 목소리가 있으면 그걸로
+    viVoice = (mine && vs.find(v=>v.name===mine)) || southV || vs.find(v=>/Google/i.test(v.name)) || vs.find(v=>/vi.VN/i.test(v.lang)) || vs[0] || null;
     if(!voiceLogged && (vs.length || typeof speechSynthesis !== 'undefined')){ voiceLogged = true; dlog('tts-voices', {count: vs.length, pick: viVoice ? viVoice.name+' ('+viVoice.lang+')' : '없음', all: vs.map(v=>v.name).slice(0,12).join(', ')}); }
   }catch(e){}
 }
@@ -518,7 +578,10 @@ function numVi(n){
 }
 function digitsToVi(s){ return String(s).replace(/\d{1,3}(?:[.,]\d{3})+|\d+/g, m=>numVi(parseInt(m.replace(/[.,]/g,''), 10))); }
 function heardShow(t){ const s = String(t == null ? '' : t); return /\d/.test(s) ? esc(digitsToVi(s)) + ' <span class="muted">(' + esc(s) + ')</span>' : esc(s); }
-function normV(s){ return nfc(digitsToVi(s)).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(Boolean).map(x=>NUMV[x]||x); }
+function normV(s){ return nfc(digitsToVi(s)).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,' ').split(/\s+/).filter(Boolean).map(x=>NUMV[x]||x).map(canonW); }
+/* [v2.2] 북부·남부 낱말을 같은 말로 봐요 (dạ = vâng …) — 말하기는 어느 지역 말로 해도 맞음 */
+let _CANON = null;
+function canonW(x){ if(!_CANON){ _CANON = {}; Object.keys(SOUTH_WORDS).forEach(n=>{ _CANON[nfc(SOUTH_WORDS[n][0])] = n; }); } return _CANON[x] || x; }
 /* [v1.0] 성조 부호(´ ` ̉ ̃ ̣)만 떼기 — â ă ê ô ơ ư 는 그대로 둠 */
 function toneless(s){ return nfc(String(s).normalize('NFD').replace(/[̣̀́̃̉]/g,'')); }
 function editDist(a, b){
@@ -748,7 +811,7 @@ function buildWMAP(){
     const a = String(line).split('|').map(x=>x.trim());
     if(!a[0]) return;
     const id = p.key+'.'+l+'.'+s+'.'+i;
-    WMAP[id] = {id, vi:nfc(a[0]), ko:a[1]||'', ph:a[2]||'', pack:p.key, lv:l, st:s};
+    WMAP[id] = regionWord({id, vi:nfc(a[0]), ko:a[1]||'', ph:a[2]||'', pack:p.key, lv:l, st:s});   // [v2.2] 지역
   }))));
   if(ST && ST.my) setMy(ST.my);
 }
@@ -759,7 +822,7 @@ async function boot(){
   try{
     const f = sget('bg_focus'); if(f){ try{ const o = JSON.parse(f); if(o && o.lv>=0 && o.lv<=2) FOCUS = {lv:o.lv, st:(o.st>=-1&&o.st<=2)?o.st:-1}; }catch(e){} }
     const j = await api('init');
-    ST = j; BANK = j.bank; delete ST.bank; buildWMAP();
+    ST = j; BANK = j.bank; delete ST.bank; REGION = j.region === 'south' ? 'south' : 'north'; pickVoice(); buildWMAP();   // [v2.2] 지역 먼저
     setTab(TITLE_APP, '🥭');
     dlog('boot', devInfo());
     setTimeout(webviewNotice, 800);
@@ -832,6 +895,8 @@ function openSettings(){
   modal(`<h2>⚙️ 설정</h2>
     <p class="muted">공부할 편 (서버에 저장돼요)</p>
     <div class="row" style="flex-wrap:wrap">${Object.keys(ST.modes||{}).filter(m=>m!=='pick').map(m=>`<button class="btn small ${m===ST.mode?'':'gray'}" style="flex:1 1 45%" onclick="setMode('${m}')">${esc(ST.modes[m])}</button>`).join('')}<button class="btn small ${ST.mode==='pick'?'':'gray'}" style="flex:1 1 45%" onclick="openPick()">☑️ 골라 섞기</button></div>
+    <p class="muted">🗺 지역 (발음·낱말이 달라요)</p>
+    <div class="row"><button class="btn small ${REGION==='north'?'':'gray'}" style="flex:1 1 45%" onclick="setRegion('north')">북부 (하노이)</button><button class="btn small ${REGION==='south'?'':'gray'}" style="flex:1 1 45%" onclick="setRegion('south')">남부 (호찌민)</button></div>
     <p class="muted">하루 공부량 (문제 수)</p>
     <div class="row" style="flex-wrap:wrap">${ST.goalChoices.map(g=>`<button class="btn small ${g===ST.goal?'':'gray'}" style="flex:1 1 20%" onclick="setGoal(${g})">${g}</button>`).join('')}</div>
     <button class="btn gray small" onclick="closeModal();openCheck()">🩺 점검 (소리·마이크 문제 찾기)</button>
@@ -880,6 +945,7 @@ async function startStudy(more){
   }catch(e){ toast(e.message); }
 }
 function startQuiz(mode, qs, extra){
+  (qs||[]).forEach(regionQ);   // [v2.2] 남부면 낱말·발음을 남부식으로
   Q = Object.assign({mode, qs, i:-1, results:[], answers:[], right:0, tRight:0, tWrong:0, timer:0, lock:false, flushing:Promise.resolve(), bx:{}}, extra||{});
   document.getElementById('qScore').innerHTML = mode==='test' ? '<span style="color:var(--ok)">⭕ 0</span> <span style="color:var(--bad)">❌ 0</span>' : '';
   document.getElementById('qTimerWrap').style.display = mode==='test' ? '' : 'none';
@@ -1449,16 +1515,16 @@ function feedback(q, ok, dunnoFlag, note){
   const canPin = q.id && !/^m/.test(q.id);
   const pinBtn = canPin ? `<button onclick="togglePin('${jsq(q.id)}', this)">${isPinned(q.id)?'📌 내 단어장에서 빼기':'📌 내 단어장에 넣기'}</button>` : '';
   const replay = `<div class="replay"><button onclick="say('${jsq(q.vi)}')">🔁 다시 듣기</button>${pinBtn}</div>`;
-  const extra = `<div><b style="font-size:18px">${esc(q.vi)}</b> · ${esc(q.ko)}</div>${phHTML(q.ph)}${replay}`;
+  const extra = `<div><b style="font-size:18px">${esc(q.vi)}</b> · ${esc(q.ko)}</div>${phHTML(q.ph)}${regionNote(q)}${replay}`;   // [v2.2] 북부 말 같이
   const fb = document.getElementById('fbArea');
   if(ok){
-    fb.innerHTML = `<div class="fb good"><b style="color:var(--ok)">⭕ 정답!</b>${note?` <span class="muted">${note}</span>`:''}${isG||note?`<div style="margin-top:6px">${extra}</div>`:''}</div>`;
+    fb.innerHTML = `<div class="fb good"><b style="color:var(--ok)">⭕ 정답!</b>${note?` <span class="muted">${note}</span>`:''}${isG||note?`<div style="margin-top:6px">${extra}</div>`:''}</div>${NEXT_MODE==='btn'?'<div style="height:90px"></div>':''}`;
     afterAns((isG||note) ? 900 : 0);   // [v1.6]
   } else {
     const picked = !dunnoFlag && Q.picked ? pickedHTML(Q.picked) : '';   // [v1.7]
     Q.picked = null;
-    fb.innerHTML = `<div class="fb bad"><b style="color:var(--bad)">${dunnoFlag?'🤷 괜찮아요, 이렇게 외워요':'❌ 아쉬워요'}</b> <span class="muted">오답노트에 넣었어요</span><div style="margin-top:6px">${extra}</div>${useLine(q.vi)}${picked}<button class="btn small" onclick="nextQ()">다음 ▶</button></div>`;
-    Q.answered = true; drawNav();   // [v1.6] 틀리면 자동으로 안 넘어가요
+    fb.innerHTML = `<div class="fb bad"><b style="color:var(--bad)">${dunnoFlag?'🤷 괜찮아요, 이렇게 외워요':'❌ 아쉬워요'}</b> <span class="muted">오답노트에 넣었어요</span><div style="margin-top:6px">${extra}</div>${useLine(q.vi)}${picked}</div><div style="height:90px"></div>`;   // [v2.2] 다음 ▶은 엄지 자리 고정 단추로
+    Q.answered = true; Q.wrongStay = true; drawNav();   // [v1.6] 틀리면 자동으로 안 넘어가요
   }
   fbToTop();   // [v1.5]
 }
@@ -1519,7 +1585,7 @@ function checkArrange(){
 /* 따라 말하기 */
 function speakHTML(q){
   return `<div class="qbox"><div class="qkind">듣고 따라 말해 보세요</div>
-    <div class="qbig">${esc(q.vi)}</div>${phHTML(q.ph)}<div class="muted">${esc(q.ko)}</div>
+    <div class="qbig">${esc(q.vi)}</div>${phHTML(q.ph)}${regionNote(q)}<div class="muted">${esc(q.ko)}</div>
     <button class="qsay" onclick="qSay()">🔊 듣기</button></div>
     <div style="text-align:center"><button class="micbig" id="micBig" onclick="speakTap()">🎤</button><p class="muted" id="spkMsg">마이크를 누르고 말해요</p>
     <button class="chip" style="margin-bottom:6px" onclick="openCheck()">🩺 마이크 점검</button><br>
@@ -1574,11 +1640,11 @@ function navSave(){
   if(!Q.hist) Q.hist = [];
   const qa = document.getElementById('qArea');
   if(Q.i >= 0 && Q.i < Q.qs.length && qa && qa.innerHTML){ Q.hist.push({n:Q.i+1, html:qa.innerHTML}); if(Q.hist.length > NAV_HIST_MAX) Q.hist.shift(); }
-  Q.view = null; Q.answered = false; Q.autoExtra = 0;
+  Q.view = null; Q.answered = false; Q.autoExtra = 0; Q.wrongStay = false;   // [v2.2]
   const qp = document.getElementById('qPast'); if(qp){ qp.style.display = 'none'; qp.innerHTML = ''; }
   if(qa) qa.style.display = '';
 }
-function navHide(){ const el = document.getElementById('qNav'); if(el) el.style.display = 'none'; const qp = document.getElementById('qPast'); if(qp){ qp.style.display = 'none'; qp.innerHTML = ''; } const qa = document.getElementById('qArea'); if(qa) qa.style.display = ''; }
+function navHide(){ const nf = document.getElementById('qNextFloat'); if(nf) nf.style.display = 'none'; const el = document.getElementById('qNav'); if(el) el.style.display = 'none'; const qp = document.getElementById('qPast'); if(qp){ qp.style.display = 'none'; qp.innerHTML = ''; } const qa = document.getElementById('qArea'); if(qa) qa.style.display = ''; }
 function drawNav(){
   const el = document.getElementById('qNav'); if(!el) return;
   if(!navOn()){ el.style.display = 'none'; return; }
@@ -1589,6 +1655,16 @@ function drawNav(){
   el.innerHTML = `<button ${canBack?'':'disabled'} onclick="qBack()">◀ 뒤로</button>`
     + `<button onclick="toggleNextMode()">${NEXT_MODE==='btn'?'👆 버튼 모드':'⏩ 자동 모드'}</button>`
     + `<button class="${canNext?'go':''}" ${canNext?'':'disabled'} onclick="qFwd()">${past?'앞으로 ▶':'다음 ▶'}</button>`;
+  nextFloat();   // [v2.2]
+}
+/* [v2.2] 엄지 자리 [다음 ▶]: 답한 뒤 버튼 모드이거나 틀려서 머무를 때 화면 맨 아래에 붙어 있어요 */
+function nextFloat(){
+  let b = document.getElementById('qNextFloat');
+  if(!b){ b = document.createElement('button'); b.id = 'qNextFloat'; b.textContent = '다음 ▶'; b.onclick = ()=>{ if(Q && Q.answered) nextQ(); };
+    b.style.cssText = 'position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:50;padding:18px;border-radius:18px;font-size:20px;font-weight:800;background:var(--bad,#b91c1c);color:#fff;border:0;box-shadow:0 6px 20px #0006;display:none';
+    document.body.appendChild(b); }
+  const onQuiz = Q && navOn() && document.getElementById('qArea') && document.getElementById('qArea').offsetParent !== null;
+  b.style.display = (onQuiz && Q.answered && Q.view == null && (NEXT_MODE === 'btn' || Q.wrongStay)) ? '' : 'none';
 }
 function toggleNextMode(){
   NEXT_MODE = NEXT_MODE === 'btn' ? 'auto' : 'btn';
